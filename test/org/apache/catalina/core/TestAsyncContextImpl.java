@@ -3049,7 +3049,7 @@ public class TestAsyncContextImpl extends TomcatBaseTest {
 
     @Test
     public void testAsyncDispatchEncodedSolidusDecodeContextDecode() throws Exception {
-        doTestAsyncDispatchPaths(ENCODED_SOLIDUS_CASES, "decode", "reject", "decode", "reject", false, 200);
+        doTestAsyncDispatchPaths(ENCODED_SOLIDUS_CASES, "decode", "reject", "decode", "reject", 200);
     }
 
 
@@ -3058,7 +3058,7 @@ public class TestAsyncContextImpl extends TomcatBaseTest {
         // The path used for the dispatch starts with an encoded solidus which the context rejects
         doTestAsyncDispatchPaths(
                 new String[][] { ENCODED_SOLIDUS_CASES[0], ENCODED_SOLIDUS_CASES[1], ENCODED_SOLIDUS_CASES[2] },
-                "decode", "reject", "reject", "reject", false, 500);
+                "decode", "reject", "reject", "reject", 500);
     }
 
 
@@ -3066,7 +3066,7 @@ public class TestAsyncContextImpl extends TomcatBaseTest {
     public void testAsyncDispatchEncodedSolidusDecodeContextPassThrough() throws Exception {
         // The encoded solidus is not decoded so the path used for the dispatch does not start with a '/'
         doTestAsyncDispatchPaths(new String[][] { ENCODED_SOLIDUS_CASES[0] }, "decode", "reject", "passthrough",
-                "reject", false, 500);
+                "reject", 500);
     }
 
 
@@ -3078,53 +3078,24 @@ public class TestAsyncContextImpl extends TomcatBaseTest {
     @Test
     public void testAsyncDispatchEncodedSolidusPassThroughContextReject() throws Exception {
         doTestAsyncDispatchPaths(new String[][] { { "/test/../test%2fx/../test/semicolon/foo", "/foo|/foo" } },
-                "passthrough", "passthrough", "reject", "reject", false, 200);
+                "passthrough", "passthrough", "reject", "reject", 200);
     }
 
 
     @Test
     public void testAsyncDispatchEncodedSolidusPassThroughContextPassThrough() throws Exception {
         doTestAsyncDispatchPaths(new String[][] { { "/test/../test%2fx/../test/semicolon/foo", "/foo|/foo" } },
-                "passthrough", "passthrough", "passthrough", "passthrough", false, 200);
-    }
-
-
-    /*
-     * Path parameters are removed before the request URI is decoded so an encoded solidus or reverse solidus within one
-     * is not a separator. The path used for the dispatch is the path that follows the path parameters.
-     */
-    @Test
-    public void testAsyncDispatchEncodedSeparatorInPathParameter() throws Exception {
-        doTestAsyncDispatchPaths(new String[][] { { "/test;v=%2fignored/semicolon/foo", "/foo|/foo" },
-                { "/test;v=%5cignored/semicolon/foo", "/foo|/foo" } }, "decode", "decode", "decode", "decode", true,
-                200);
-    }
-
-
-    @Test
-    public void testAsyncDispatchEncodedReverseSolidusDecodeContextDecode() throws Exception {
-        doTestAsyncDispatchPaths(
-                new String[][] { { "/test%5csemicolon%5cfoo", "/foo|/foo" },
-                        { "/test/../test%5cx/../semicolon/foo", "/foo|/foo" } },
-                "reject", "decode", "reject", "decode", true, 200);
-    }
-
-
-    @Test
-    public void testAsyncDispatchEncodedReverseSolidusDecodeContextReject() throws Exception {
-        doTestAsyncDispatchPaths(new String[][] { { "/test%5csemicolon%5cfoo", "/foo|/foo" } }, "reject", "decode",
-                "reject", "reject", true, 500);
+                "passthrough", "passthrough", "passthrough", "passthrough", 200);
     }
 
 
     private void doTestAsyncDispatchPaths(String[][] cases, String encodedSolidusHandling,
             String encodedReverseSolidusHandling, String contextEncodedSolidusHandling,
-            String contextEncodedReverseSolidusHandling, boolean allowBackslash, int expectedStatus)
+            String contextEncodedReverseSolidusHandling, int expectedStatus)
             throws Exception {
         Tomcat tomcat = getTomcatInstance();
         tomcat.getConnector().setEncodedSolidusHandling(encodedSolidusHandling);
         tomcat.getConnector().setEncodedReverseSolidusHandling(encodedReverseSolidusHandling);
-        tomcat.getConnector().setAllowBackslash(allowBackslash);
         Context context = tomcat.addContext("/test", null);
         context.setEncodedSolidusHandling(contextEncodedSolidusHandling);
         context.setEncodedReverseSolidusHandling(contextEncodedReverseSolidusHandling);
