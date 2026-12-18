@@ -1046,18 +1046,20 @@ public class AjpProcessor extends AbstractProcessor {
 
         responseFinished = true;
 
-        // Swallow the unread body packet if present
-        if (waitingForBodyMessage || first && request.getContentLengthLong() > 0) {
-            refillReadBuffer(true);
-        }
-
-        // Make sure the non-blocking write buffer is empty before sending the end message.
-        socketWrapper.flush(true);
-
-        // Add the end message
         if (getErrorState().isError()) {
+            // Make sure the non-blocking write buffer is empty before sending the end message.
+            socketWrapper.flush(true);
+            // Write the end and close message
             socketWrapper.write(true, endAndCloseMessageArray, 0, endAndCloseMessageArray.length);
         } else {
+            // Swallow the unread body packet if present
+            if (waitingForBodyMessage || first && request.getContentLengthLong() > 0) {
+                refillReadBuffer(true);
+            }
+
+            // Make sure the non-blocking write buffer is empty before sending the end message.
+            socketWrapper.flush(true);
+            // Write the end message
             socketWrapper.write(true, endMessageArray, 0, endMessageArray.length);
         }
         socketWrapper.flush(true);
