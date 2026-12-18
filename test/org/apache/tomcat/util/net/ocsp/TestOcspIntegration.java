@@ -25,6 +25,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.security.KeyStore;
@@ -40,6 +41,7 @@ import java.security.cert.TrustAnchor;
 import java.security.cert.X509CertSelector;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.EnumSet;
@@ -169,6 +171,90 @@ public class TestOcspIntegration extends TomcatBaseTest {
                 TesterSupport.isOpenSSLVariant(sslImplementationName, OpenSSLStatus.Name.BORINGSSL));
         testOCSPWithClientResponder(OCSP_CLIENT_CERT_REVOKED_RESPONSE,
                 () -> testOCSP(OCSP_SERVER_CERT_GOOD_RESPONSE, true, false));
+    }
+
+    /*
+     * OCSP soft-fail: the server checks the client certificate via the OCSP responder named in its AIA extension.
+     * Failures to obtain a response (network errors, HTTP errors, OCSP tryLater / internalError) are soft-failed
+     * whereas invalid responses (unparseable, oversized, non-soft-failable OCSP status) are hard-failed.
+     */
+    @Test
+    public void testOcspSoftFail_ResponderUnavailable() throws Exception {
+        Assume.assumeFalse("BoringSSL does not support OCSP in a compatible way",
+                TesterSupport.isOpenSSLVariant(sslImplementationName, OpenSSLStatus.Name.BORINGSSL));
+        final int ocspResponderPortForClient = 8889;
+        Assume.assumeTrue("Port " + ocspResponderPortForClient + " is not available.",
+                isPortAvailable(ocspResponderPortForClient));
+        // No responder listening on the AIA URL
+        Assert.assertEquals(HttpServletResponse.SC_OK, testOCSP(OCSP_SERVER_CERT_GOOD_RESPONSE, true, false));
+    }
+
+    @Test
+    public void testOcspSoftFail_HttpError() throws Exception {
+        testOcspServerVerifiesClient(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, new byte[] { 0 }, true);
+    }
+
+    @Test
+    public void testOcspSoftFail_TryLater() throws Exception {
+        testOcspServerVerifiesClient(HttpServletResponse.SC_OK, ocspResponseWithStatus(3), true);
+    }
+
+    @Test
+    public void testOcspSoftFail_InternalError() throws Exception {
+        testOcspServerVerifiesClient(HttpServletResponse.SC_OK, ocspResponseWithStatus(2), true);
+    }
+
+    @Test
+    public void testOcspHardFail_Unauthorized() throws Exception {
+        testOcspServerVerifiesClient(HttpServletResponse.SC_OK, ocspResponseWithStatus(6), false);
+    }
+
+    @Test
+    public void testOcspHardFail_MalformedRequest() throws Exception {
+        testOcspServerVerifiesClient(HttpServletResponse.SC_OK, ocspResponseWithStatus(1), false);
+    }
+
+    @Test
+    public void testOcspHardFail_InvalidResponse() throws Exception {
+        testOcspServerVerifiesClient(HttpServletResponse.SC_OK,
+                "This is not a DER encoded OCSP response".getBytes(StandardCharsets.ISO_8859_1), false);
+    }
+
+    @Test
+    public void testOcspHardFail_ResponseTooLarge() throws Exception {
+        // Start with a valid response and pad it to exceed the size limit
+        byte[] good = Files.readAllBytes(new File(getPath(OCSP_CLIENT_CERT_GOOD_RESPONSE)).toPath());
+        byte[] large = Arrays.copyOf(good, 128 * 1024);
+        testOcspServerVerifiesClient(HttpServletResponse.SC_OK, large, false);
+    }
+
+    /*
+     * DER encoded OCSPResponse with the given responseStatus and no responseBytes.
+     */
+    private static byte[] ocspResponseWithStatus(int status) {
+        return new byte[] { 0x30, 0x03, 0x0a, 0x01, (byte) status };
+    }
+
+    private void testOcspServerVerifiesClient(int httpStatus, byte[] body, boolean expectSuccess) throws Exception {
+        Assume.assumeFalse("BoringSSL does not support OCSP in a compatible way",
+                TesterSupport.isOpenSSLVariant(sslImplementationName, OpenSSLStatus.Name.BORINGSSL));
+        final int ocspResponderPortForClient = 8889;
+        Assume.assumeTrue("Port " + ocspResponderPortForClient + " is not available.",
+                isPortAvailable(ocspResponderPortForClient));
+        try (FakeOcspResponder fakeOcspResponder = new FakeOcspResponder(body, ocspResponderPortForClient)) {
+            fakeOcspResponder.statusCode = httpStatus;
+            fakeOcspResponder.start();
+            if (expectSuccess) {
+                Assert.assertEquals(HttpServletResponse.SC_OK, testOCSP(OCSP_SERVER_CERT_GOOD_RESPONSE, true, false));
+            } else {
+                try {
+                    int rc = testOCSP(OCSP_SERVER_CERT_GOOD_RESPONSE, true, false);
+                    Assert.fail("Expected the handshake to fail but received HTTP status [" + rc + "]");
+                } catch (IOException expected) {
+                    // Expected: SSLHandshakeException, SSLException or SocketException depending on TLS version
+                }
+            }
+        }
     }
 
     @Test
@@ -380,6 +466,7 @@ public class TestOcspIntegration extends TomcatBaseTest {
         private HttpServer server;
         private int port;
         private boolean strictPath = false;
+        private int statusCode = HttpServletResponse.SC_OK;
         private String path = "/ocsp";
 
         FakeOcspResponder(boolean strictPath, String path, byte[] ocspResponse, int port) {
@@ -407,7 +494,7 @@ public class TestOcspIntegration extends TomcatBaseTest {
                 byte[] body = ocspResponse;
                 Headers headers = httpExchange.getResponseHeaders();
                 headers.add("Content-Type", "application/ocsp-response");
-                httpExchange.sendResponseHeaders(HttpServletResponse.SC_OK, body.length);
+                httpExchange.sendResponseHeaders(statusCode, body.length);
                 try (OutputStream os = httpExchange.getResponseBody()) {
                     os.write(body);
                 }
